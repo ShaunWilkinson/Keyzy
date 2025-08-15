@@ -1,0 +1,17 @@
+{
+  "name": "gpg-wrapper-app",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "bootstrap": "^5.3.7",
+    "electron": "^37.2.6",
+    "node-gpg": "^0.2.0"
+  }
+}

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html data-bs-theme="dark">
+	<head>
+		<meta charset="UTF-8">
+		<meta http-equiv="Content-Security-Policy" content="
+			default-src 'none';
+			script-src 'self';
+			style-src 'self';
+			font-src 'self';
+			img-src 'self' data:;
+		">
+		<title>Keyzy Peyzy - PGP Encryption Made Simple!</title>
+		<link href="node_modules/bootstrap/dist/css/bootstrap.min.css" rel="stylesheet">
+		<link href="styles/style.css" rel="stylesheet">
+	</head>
+
+	<body>
+		<ul class="nav nav-tabs nav-fill" id="gpgTabs">
+			<li class="nav-item"><a class="nav-link active" data-bs-toggle="tab" href="#manageKeyTab">Manage Keys</a></li>
+			<li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#encryptTab">Encrypt Message</a></li>
+			<li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#decryptTab">Decrypt Message</a></li>
+		</ul>
+
+		<div class="tab-content p-3 mt-2">
+			<div class="tab-pane fade show active" id="manageKeyTab">
+				<div class="container-fluid">
+					<div class="row">
+						<div class="col-12">
+							<label for="privateKeyList" class="form-label fw-bold fs-6">Personal Keys</label>
+							<table class="table" id="privateKeyList">
+								<thead>
+									<tr>
+										<th>User ID</th>
+										<th>Created</th>
+										<th>Expires</th>
+										<th>Actions</th>
+									</tr>
+								</thead>
+								<tbody>
+									<!-- Private keys will be dynamically populated here -->
+								</tbody>
+							</table>
+
+							<button class="btn btn-success btn-sm w-100" id="addPrivateKeyBtn" type="button">Create Key</button>
+						</div>
+
+					</div>
+				</div>
+			</div>
+
+			<div class="tab-pane fade show" id="encryptTab">
+				<div class="container-fluid">
+					<div class="row">
+						<div class="col-6">
+							<label for="privateKey" class="form-label fw-bold fs-6">Private Key to Use</label>
+							<select id="privateKey" class="form-control">
+								<option value="">Select a private key</option>
+							</select>
+						</div>
+
+						<div class="col-6">
+							<label for="recipient" class="form-label fw-bold fs-6">Recipient</label>
+							<select id="recipient" class="form-control">
+								<option value="">Select a recipient</option>
+							</select>
+						</div>
+					</div>
+
+					<div class="row mt-1">
+						<div class="col-6"></div>
+						<div class="col-6">
+							<label for="trustKey" class="fst-italic me-2">Ignore Recipient Public Key Trust</label>
+							<input type="checkbox" id="trustKey">
+						</div>
+						
+
+						<div class="mb-3">
+							<label for="plaintext" class="form-label fw-bold fs-6">Message to Encrypt</label>
+							<textarea id="plaintext" class="form-control" rows="5" placeholder="Type or paste the message you want to encrypt here..."></textarea>
+						</div>
+
+						<div class="col-12">
+							<button id="encryptBtn" class="btn btn-success w-100" type="button">Encrypt</button>
+						</div>
+
+						<hr class="hr my-4 border border-2 w-75 mx-auto"/>
+
+						<div>
+							<label for="ciphertext" class="form-label fw-bold fs-6">Encrypted Message</label>
+							<textarea id="ciphertext" class="form-control" rows="8" readonly placeholder="The encrypted message will be outputted here..."></textarea>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div class="tab-pane fade" id="decryptTab">
+				<div class="mb-3">
+					<label for="encryptedInput" class="form-label fw-bold fs-6">Message to Decrypt</label>
+					<textarea id="encryptedInput" class="form-control" rows="5" placeholder="Type or paste the message you want to decrypt here..."></textarea>
+				</div>
+
+				<button id="decryptBtn" class="btn btn-success w-100" type="button">Decrypt</button>
+
+				<hr class="hr my-4 border border-2 w-75 mx-auto"/>
+
+				<div class="mt-3">
+					<label for="decryptedOutput" class="form-label fw-bold fs-6">Decrypted Message</label>
+					<textarea id="decryptedOutput" class="form-control" rows="12" readonly placeholder="The decrypted message will be outputted here..."></textarea>
+				</div>
+			</div>
+		</div>
+
+		<script src="node_modules/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+		<script src="renderer.js"></script>
+	</body>
+</html>

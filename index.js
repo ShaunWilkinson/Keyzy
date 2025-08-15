@@ -1,0 +1,117 @@
+const { app, BrowserWindow, ipcMain, shell } = require("electron/main");
+const path = require("path");
+const {encryptMessage, decryptMessage, listGpgKeys, retrievePublicKey, retrieveSecretKey} = require("./gpg");
+
+// Creates the main browser window
+function createWindow() {
+	const win = new BrowserWindow({
+		width: 900,
+		height: 700,
+		resizable: false,
+		autoHideMenuBar: true,
+		webPreferences: {
+			preload: path.join(__dirname, "preload.js")
+		},
+		nodeIntegration: false,
+	});
+	
+	// Load the default index page for the app
+	win.loadFile(path.join(__dirname, "index.html"));
+}
+
+// Validate the sender of all IPC messages
+// https://www.electronjs.org/docs/latest/tutorial/security#17-validate-the-sender-of-all-ipc-messages
+function validateSender(senderFrame) {
+	// Only allow messages from the app's main window
+	return senderFrame.url.startsWith(`file://${__dirname}/index.html`);
+}
+
+ipcMain.handle("encrypt-message", async (event, { privateKeyId, plaintext, recipient, trustKey }) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		const encrypted = await encryptMessage(privateKeyId, recipient, trustKey, plaintext);
+		return { success: true, data: encrypted };
+	} catch (error) {
+		console.error("Error encrypting message:", error.message);
+		return { success: false, error: error.message || String(error) };
+	}
+});
+
+ipcMain.handle("decrypt-message", async (event, { ciphertext }) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		const decrypted = await decryptMessage(ciphertext);
+		return { success: true, data: decrypted };
+	} catch (error) {
+		console.error("Error decrypting message:", error.message);
+		return { success: false, error: error.message || String(error) };
+	}
+});
+
+ipcMain.handle("list-public-keys", async (event) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	const keys = await listGpgKeys(true);
+	return keys;
+});
+
+ipcMain.handle("list-private-keys", async (event) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	const keys = await listGpgKeys(false);
+	return keys;
+});
+
+ipcMain.handle("retrieve-public-key", async (event, { keyId }) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	const publicKey = await retrievePublicKey(keyId);
+	return publicKey;
+});
+
+ipcMain.handle("retrieve-secret-key", async (event, { keyId }) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	const secretKey = await retrieveSecretKey(keyId);
+	return secretKey;
+});
+
+// Called when Electron has finished initialization
+app.whenReady().then(() => {
+	createWindow();
+
+	app.on('activate', () => {
+		if (BrowserWindow.getAllWindows().length === 0) {
+			createWindow()
+		}
+  	})
+});
+
+// Quits the app when all windows are closed, except on macOS where it's common to keep apps open in the menu bar until explicitly quit
+app.on("window-all-closed", () => {
+  	if (process.platform !== "darwin") {
+		app.quit();
+	}
+});
+
+app.on("web-contents-created", (event, contents) => {
+	// https://www.electronjs.org/docs/latest/tutorial/security#13-disable-or-limit-navigation
+	// Block navigating to sites/pages etc from within the app 
+	contents.on("will-navigate", (event, navigationUrl) => {
+		const parseUrl = new URL(navigationUrl);
+
+		if(parseUrl.origin !== `file://${__dirname}`) {
+			event.preventDefault();
+			console.warn("Navigation to external URL blocked:", navigationUrl);
+		}
+	});
+
+	// https://www.electronjs.org/docs/latest/tutorial/security#14-disable-or-limit-creation-of-new-windows
+	// Block opening new windows
+	contents.setWindowOpenHandler(({url}) => {
+		console.warn("Opening new windows is blocked:", url);
+		return { action: 'deny' }
+	});
+});
