@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:;">
+    <title>Edit Key</title>
+    <link href="../node_modules/bootstrap/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container mt-4">
+        <h3>Edit Key Properties</h3>
+        <div id="keyInfo" class="mb-3"></div>
+        <form id="editKeyForm">
+            <div class="mb-3">
+                <label class="form-label">Key Expiry</label>
+                <input type="date" class="form-control" id="expiryDate">
+                <button type="button" class="btn btn-primary mt-2" id="updateExpiryBtn">Update Expiry</button>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Trust Level</label>
+                <select class="form-select" id="trustLevel">
+                    <option value="2">Unknown</option>
+                    <option value="3">None</option>
+                    <option value="4">Marginal</option>
+                    <option value="5">Full</option>
+                    <option value="6">Ultimate</option>
+                </select>
+                <button type="button" class="btn btn-primary mt-2" id="updateTrustBtn">Set Trust</button>
+            </div>
+        </form>
+        <hr>
+        <h4>Subkeys</h4>
+        <table class="table" id="subkeyTable">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Created</th>
+                    <th>Expires</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- Subkeys will be populated here -->
+            </tbody>
+        </table>
+        <button class="btn btn-success" id="addSubkeyBtn">Add Subkey</button>
+    </div>
+	
+    <script src="../node_modules/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="../renderers/renderer_editKey.js"></script>
+	<script src="../renderers/shared.js"></script>
+</body>
+</html>

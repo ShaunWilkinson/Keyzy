@@ -1,29 +1,58 @@
 const { app, BrowserWindow, ipcMain, shell } = require("electron/main");
 const path = require("path");
-const {encryptMessage, decryptMessage, listGpgKeys, retrievePublicKey, retrieveSecretKey} = require("./gpg");
+const {encryptMessage, decryptMessage, listGpgKeys, retrievePublicKey, retrieveSecretKey, getKeyDetails, updateKeyExpiry, setKeyTrust, addSubkey, updateSubkeyExpiry, revokeSubkey, deleteSubkey} = require("./gpg");
 
 // Creates the main browser window
 function createWindow() {
-	const win = new BrowserWindow({
-		width: 900,
-		height: 700,
-		resizable: false,
-		autoHideMenuBar: true,
-		webPreferences: {
-			preload: path.join(__dirname, "preload.js")
-		},
-		nodeIntegration: false,
-	});
-	
-	// Load the default index page for the app
-	win.loadFile(path.join(__dirname, "index.html"));
+       const win = new BrowserWindow({
+	       width: 900,
+	       height: 700,
+	       resizable: false,
+	       autoHideMenuBar: true,
+	       webPreferences: {
+		       preload: path.join(__dirname, "preload.js")
+	       },
+	       nodeIntegration: false,
+       });
+       // Load the default index page for the app
+       win.loadFile(path.join(__dirname, "views", "index.html"));
 }
+
+// Create a window for editing a key
+function createEditKeyWindow(keyId) {
+       const editWin = new BrowserWindow({
+	       width: 600,
+	       height: 700,
+	       resizable: false,
+	       autoHideMenuBar: true,
+	       parent: BrowserWindow.getAllWindows()[0],
+	       modal: true,
+	       webPreferences: {
+		       preload: path.join(__dirname, "preload.js"),
+	       },
+	       nodeIntegration: false,
+       });
+       editWin.loadFile(path.join(__dirname, "views", "editKey.html"), { query: { keyId } });
+}
+// IPC to open the edit key window
+ipcMain.handle("open-edit-key-window", (event, keyId) => {
+	if (!validateSender(event.senderFrame)) return;
+	createEditKeyWindow(keyId);
+});
 
 // Validate the sender of all IPC messages
 // https://www.electronjs.org/docs/latest/tutorial/security#17-validate-the-sender-of-all-ipc-messages
 function validateSender(senderFrame) {
+	const validSenders = [
+		`file://${__dirname}/views/index.html`,
+		`file://${__dirname}/views/editKey.html`
+	];
+
+	// Contains the senderFrame URL without any params
+	const sanitizedFrameUrl = senderFrame.url.split('?')[0];
+
 	// Only allow messages from the app's main window
-	return senderFrame.url.startsWith(`file://${__dirname}/index.html`);
+	return validSenders.includes(sanitizedFrameUrl);
 }
 
 ipcMain.handle("encrypt-message", async (event, { privateKeyId, plaintext, recipient, trustKey }) => {
@@ -76,6 +105,88 @@ ipcMain.handle("retrieve-secret-key", async (event, { keyId }) => {
 
 	const secretKey = await retrieveSecretKey(keyId);
 	return secretKey;
+});
+
+// IPC: Get key details for edit window
+ipcMain.handle("get-key-details", async (event, keyId) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		const key = await getKeyDetails(keyId);
+		if (!key) return { error: 'Key not found' };
+		return key;
+	} catch (e) {
+		return { error: e.message };
+	}
+});
+
+ipcMain.handle("update-key-expiry", async (event, { fingerprint, newExpiry }) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		await updateKeyExpiry(fingerprint, newExpiry);
+		return { success: true };
+	} catch (e) {
+		return { success: false, error: e.message };
+	}
+});
+
+ipcMain.handle("set-key-trust", async (event, { fingerprint, trustId }) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		await setKeyTrust(fingerprint, trustId);
+		return { success: true };
+	} catch (e) {
+		return { success: false, error: e.message };
+	}
+});
+
+ipcMain.handle("add-subkey", async (event, keyId) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		await addSubkey(keyId);
+		return { success: true };
+	} catch (e) {
+		return { success: false, error: e.message };
+	}
+});
+
+ipcMain.handle("update-subkey-expiry", async (event, subkeyId) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		// For now, just set to 1 year from now
+		const newExpiry = new Date();
+		newExpiry.setFullYear(newExpiry.getFullYear() + 1);
+		await updateSubkeyExpiry(subkeyId, newExpiry.toISOString().split('T')[0]);
+		return { success: true };
+	} catch (e) {
+		return { success: false, error: e.message };
+	}
+});
+
+ipcMain.handle("revoke-subkey", async (event, subkeyId) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		await revokeSubkey(subkeyId);
+		return { success: true };
+	} catch (e) {
+		return { success: false, error: e.message };
+	}
+});
+
+ipcMain.handle("delete-subkey", async (event, subkeyId) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		await deleteSubkey(subkeyId);
+		return { success: true };
+	} catch (e) {
+		return { success: false, error: e.message };
+	}
 });
 
 // Called when Electron has finished initialization

@@ -1,38 +1,4 @@
-// Helper to show a Bootstrap alert
-function showAlert(message, type = "error") {
-	let alertBox = document.getElementById(`${type}Alert`);
-	let alertClass = 'alert-danger'
-	switch(type) {
-		case "success":
-			alertClass = 'alert-success';
-			break;
-		case "info":
-			alertClass = 'alert-info';
-			break;
-		case "error":
-			alertClass = 'alert-danger';
-			break;
-	}
 
-	if (!alertBox) {
-		alertBox = document.createElement("div");
-		alertBox.id = `${type}Alert`;
-		alertBox.className = `alert ${alertClass} alert-dismissible fade show position-fixed top-0 start-50 translate-middle-x mt-3`;
-		alertBox.style.zIndex = 2000;
-		alertBox.role = "alert";
-		alertBox.innerHTML = `
-			<span id="${type}AlertMsg"></span>
-			<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-		`;
-		document.body.appendChild(alertBox);
-	}
-	
-	document.getElementById(`${type}AlertMsg`).textContent = message;
-	alertBox.classList.add("show");
-	setTimeout(() => {
-		if (alertBox) alertBox.classList.remove("show");
-	}, 6000);
-}
 
 // Handle Encryption
 document.getElementById("encryptBtn").addEventListener("click", async () => {
@@ -81,20 +47,27 @@ function setupManageCopyPublicKey() {
 }
 
 function setupManageCopySecretKey() {
-	document.querySelectorAll(".copySecretKey").forEach(button => {
-		button.addEventListener("click", async (event) => {
-			const keyId = event.currentTarget.dataset.keyId;
+       document.querySelectorAll(".copySecretKey").forEach(button => {
+	       button.addEventListener("click", async (event) => {
+		       const keyId = event.currentTarget.dataset.keyId;
+		       try {
+			       const textExport = await window.gpgAPI.retrieveSecretKey(keyId);
+			       navigator.clipboard.writeText(textExport);
+			       showAlert("Secret key copied to clipboard.", "success");
+		       } catch (err) {
+			       showAlert("Failed to copy secret key: " + (err.message || err), "error");
+		       }
+	       });
+       });
+}
 
-			try {
-				const textExport = await window.gpgAPI.retrieveSecretKey(keyId);
-				navigator.clipboard.writeText(textExport);
-
-				showAlert("Secret key copied to clipboard.", "success");
-			} catch (err) {
-				showAlert("Failed to copy secret key: " + (err.message || err), "error");
-			}
-		});
-	});
+function setupManageEditKey() {
+       document.querySelectorAll(".editSecretKey").forEach(button => {
+	       button.addEventListener("click", async (event) => {
+		       const keyId = event.currentTarget.dataset.keyId;
+		       await window.gpgAPI.openEditKeyWindow(keyId);
+	       });
+       });
 }
 
 // Handle decryption
@@ -131,40 +104,41 @@ document.getElementById("decryptBtn").addEventListener("click", async () => {
 });
 
 async function loadPrivateKeys() {
-	const keys = await window.gpgAPI.listPrivateKeys();
-	const select = document.getElementById("privateKey");
+       const keys = await window.gpgAPI.listPrivateKeys();
+       const select = document.getElementById("privateKey");
 
-	keys.forEach(key => {
-		// Create Encrypt Message selector
-		const option = document.createElement("option");
-		option.value = key.id;
-		option.textContent = `${key.userids[0]} - (${key.fingerprint})`;
-		select.appendChild(option);
+       keys.forEach(key => {
+	       // Create Encrypt Message selector
+	       const option = document.createElement("option");
+	       option.value = key.id;
+	       option.textContent = `${key.userids[0]} - (${key.fingerprint})`;
+	       select.appendChild(option);
 
-		const expires = key.expires ? new Date(key.expires * 1000).toLocaleDateString() : "Never";
+	       const expires = key.expires ? new Date(key.expires * 1000).toLocaleDateString() : "Never";
 
-		// Create Manage Keys List
-		const manageKeyListBody = document.getElementById("privateKeyList").querySelector("tbody");
-		const tableRow = document.createElement("tr");
-		const userIdTd = document.createElement("td");
-		userIdTd.innerText = key.userids[0];
-		tableRow.innerHTML = `
-			${userIdTd.outerHTML}
-			<td>${new Date(key.created*1000).toLocaleDateString()}</td>
-			<td>${expires}</td>
-			<td>
-				<button class="copyPublicKey btn btn-success btn-sm" data-key-id="${key.id}" title="Copy the Public Key">Public</button>
-				<button class="editSecretKey btn btn-success btn-sm me-2" data-key-id="${key.id}" title="Edit the Secret Key">Edit</button>
-				<button class="copySecretKey btn btn-danger btn-sm" data-key-id="${key.id}" title="Copy the Secret Key">Secret</button>
-				<button class="removeKey btn btn-danger btn-sm" data-key-id="${key.id}" title="Remove the Key">Remove</button>
-			</td>
-		`;
-		manageKeyListBody.appendChild(tableRow);
-	});
+	       // Create Manage Keys List
+	       const manageKeyListBody = document.getElementById("privateKeyList").querySelector("tbody");
+	       const tableRow = document.createElement("tr");
+	       const userIdTd = document.createElement("td");
+	       userIdTd.innerText = key.userids[0];
+	       tableRow.innerHTML = `
+		       ${userIdTd.outerHTML}
+		       <td>${new Date(key.created*1000).toLocaleDateString()}</td>
+		       <td>${expires}</td>
+		       <td>
+			       <button class="copyPublicKey btn btn-success btn-sm" data-key-id="${key.id}" title="Copy the Public Key">Public</button>
+			       <button class="editSecretKey btn btn-success btn-sm me-2" data-key-id="${key.id}" title="Edit the Secret Key">Edit</button>
+			       <button class="copySecretKey btn btn-danger btn-sm" data-key-id="${key.id}" title="Copy the Secret Key">Secret</button>
+			       <button class="removeKey btn btn-danger btn-sm" data-key-id="${key.id}" title="Remove the Key">Remove</button>
+		       </td>
+	       `;
+	       manageKeyListBody.appendChild(tableRow);
+       });
 
-	// Set up the Export Public Key buttons
-	setupManageCopyPublicKey();
-	setupManageCopySecretKey();
+       // Set up the Export Public Key buttons
+       setupManageCopyPublicKey();
+       setupManageCopySecretKey();
+       setupManageEditKey();
 }
 
 async function loadPublicKeys() {

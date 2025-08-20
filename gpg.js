@@ -1,5 +1,7 @@
 const { spawn } = require("child_process");
 
+const trustMap = { '2': 'not known', '3': 'no trust', '4': 'marginal', '5': 'full', '6': 'ultimate' };
+
 async function runGpg(args, input) {
 	return await new Promise((resolve, reject) => {
 		const proc = spawn("gpg", args, {
@@ -31,6 +33,8 @@ async function runGpg(args, input) {
 		});
 
 		if (input) {
+			// Ensure newline, since ownertrust lines must end with it
+			if (!input.endsWith("\n")) input += "\n";
 			proc.stdin.write(input);
 		}
 			proc.stdin.end();
@@ -139,4 +143,142 @@ async function retrieveSecretKey(keyId) {
 	}
 }
 
-module.exports = {encryptMessage, decryptMessage, listGpgKeys, retrievePublicKey, retrieveSecretKey};
+// Get detailed info for a key, including subkeys and trust
+async function getKeyDetails(keyId) {
+	const output = await runGpg([
+		'--list-secret-keys', '--with-colons', '--fingerprint', '--with-keygrip', keyId
+	]);
+	const lines = output.split('\n');
+	let key = null;
+	let subkeys = [];
+	let fingerprint = null;
+	let currentSubkey = null;
+	for (const line of lines) {
+		const parts = line.split(':');
+		if (parts[0] === 'sec') {
+			key = {
+				id: parts[4],
+				algo: parts[3],
+				created: parseInt(parts[5]),
+				expires: parts[6] ? parseInt(parts[6]) : null,
+				length: parts[2],
+				capabilities: parts[11],
+				userids: [],
+				fingerprint: null,
+				trust: 'unknown',
+				trustId: 1,
+				subkeys: subkeys
+			};
+		} else if (parts[0] === 'fpr' && key && !key.fingerprint) {
+			key.fingerprint = parts[9];
+			fingerprint = parts[9];
+		} else if (parts[0] === 'uid' && key) {
+			key.userids.push(parts[9]);
+		} else if (parts[0] === 'ssb') {
+			currentSubkey = {
+				id: parts[4],
+				algo: parts[3],
+				created: parseInt(parts[5]),
+				expires: parts[6] ? parseInt(parts[6]) : null,
+				length: parts[2],
+				capabilities: parts[11],
+				revoked: parts[1].includes('r'),
+			};
+			subkeys.push(currentSubkey);
+		} else if (parts[0] === 'fpr' && currentSubkey) {
+			currentSubkey.fingerprint = parts[9];
+			currentSubkey = null;
+		}
+	}
+
+	// Fetch trust value using --export-ownertrust
+	let trust = 'unknown';
+	let trustId = 1;
+	if (fingerprint) {
+		const trustOutput = await runGpg(['--export-ownertrust']);
+		// Format: FINGERPRINT:TRUST
+		const trustLines = trustOutput.split('\n');
+		for (const line of trustLines) {
+			const [fp, val] = line.split(':');
+			if (fp === fingerprint) {
+				trust = trustMap[val] || 'unknown';
+				trustId = val;
+				break;
+			}
+		}
+	}
+	if (key) {
+		key.subkeys = subkeys;
+		key.trust = trust;
+		key.trustId = trustId
+	}
+	return key;
+}
+
+// Update key expiry
+async function updateKeyExpiry(fingerprint, newExpiry) {
+	// EXPIRE_DATE: e.g. 2026-01-01 or 0 for never
+	const expireArg = newExpiry ? newExpiry : '0';
+	const result = await runGpg(['--batch', '--yes', '--quick-set-expire', fingerprint, expireArg]);
+
+	if(result == '') {
+		return true;
+	}
+}
+
+// Set key trust
+async function setKeyTrust(fingerprint, trustId) {
+	const key = await getKeyDetails(fingerprint);
+	if (!key || !key.fingerprint) throw new Error('Key not found');
+	const trustStr = `${key.fingerprint}:${trustId}:`;
+	const result = await runGpg(['--import-ownertrust'], trustStr);
+	return true;
+}
+
+// Add a new subkey
+async function addSubkey(keyId) {
+	// gpg --quick-add-key KEYID usage [algo [expire]]
+	// usage: sign, encrypt, auth, cert
+	await runGpg(['--batch', '--yes', '--quick-add-key', keyId, 'encrypt', 'rsa2048', '1y']);
+	return true;
+}
+
+// Update subkey expiry
+async function updateSubkeyExpiry(subkeyId, newExpiry) {
+	// gpg --quick-set-expire KEYID!SUBKEYID EXPIRE_DATE
+	// subkeyId is the subkey's keyid
+	// newExpiry: ISO date string (YYYY-MM-DD)
+	const expireArg = newExpiry ? newExpiry : '0';
+	await runGpg(['--batch', '--yes', '--quick-set-expire', `${subkeyId}`, expireArg]);
+	return true;
+}
+
+// Revoke subkey
+async function revokeSubkey(subkeyId) {
+	// gpg --quick-revoke-subkey KEYID SUBKEYID
+	// subkeyId is the subkey's keyid
+	// Need to find parent keyid
+	// Not all GPG versions support this, fallback to edit-key if needed
+	throw new Error('Not implemented: revokeSubkey');
+}
+
+// Delete subkey
+async function deleteSubkey(subkeyId) {
+	// No direct GPG command, must use --edit-key batch
+	throw new Error('Not implemented: deleteSubkey');
+}
+
+module.exports = {
+	encryptMessage,
+	decryptMessage,
+	listGpgKeys,
+	retrievePublicKey,
+	retrieveSecretKey,
+	getKeyDetails,
+	updateKeyExpiry,
+	setKeyTrust,
+	addSubkey,
+	updateSubkeyExpiry,
+	revokeSubkey,
+	deleteSubkey
+};
