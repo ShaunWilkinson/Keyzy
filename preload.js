@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld("gpgAPI", {
        updateKeyExpiry: (fingerprint, newExpiry) => ipcRenderer.invoke('update-key-expiry', { fingerprint, newExpiry }),
        setKeyTrust: (fingerprint, trustId) => ipcRenderer.invoke('set-key-trust', { fingerprint, trustId }),
        addSubkey: (keyId) => ipcRenderer.invoke('add-subkey', keyId),
-       updateSubkeyExpiry: (subkeyId) => ipcRenderer.invoke('update-subkey-expiry', subkeyId),
+       updateSubkeyExpiry: (primaryFingerprint, subkeyFingerprint, newExpiry) => ipcRenderer.invoke('update-subkey-expiry', { primaryFingerprint, subkeyFingerprint, newExpiry }),
        revokeSubkey: (subkeyId) => ipcRenderer.invoke('revoke-subkey', subkeyId),
        deleteSubkey: (subkeyId) => ipcRenderer.invoke('delete-subkey', subkeyId),
 });

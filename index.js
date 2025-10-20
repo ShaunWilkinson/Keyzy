@@ -40,21 +40,6 @@ ipcMain.handle("open-edit-key-window", (event, keyId) => {
 	createEditKeyWindow(keyId);
 });
 
-// Validate the sender of all IPC messages
-// https://www.electronjs.org/docs/latest/tutorial/security#17-validate-the-sender-of-all-ipc-messages
-function validateSender(senderFrame) {
-	const validSenders = [
-		`file://${__dirname}/views/index.html`,
-		`file://${__dirname}/views/editKey.html`
-	];
-
-	// Contains the senderFrame URL without any params
-	const sanitizedFrameUrl = senderFrame.url.split('?')[0];
-
-	// Only allow messages from the app's main window
-	return validSenders.includes(sanitizedFrameUrl);
-}
-
 ipcMain.handle("encrypt-message", async (event, { privateKeyId, plaintext, recipient, trustKey }) => {
 	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
 
@@ -153,14 +138,13 @@ ipcMain.handle("add-subkey", async (event, keyId) => {
 	}
 });
 
-ipcMain.handle("update-subkey-expiry", async (event, subkeyId) => {
+ipcMain.handle("update-subkey-expiry", async (event, { primaryFingerprint, subkeyFingerprint, newExpiry }) => {
 	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
 
 	try {
 		// For now, just set to 1 year from now
-		const newExpiry = new Date();
-		newExpiry.setFullYear(newExpiry.getFullYear() + 1);
-		await updateSubkeyExpiry(subkeyId, newExpiry.toISOString().split('T')[0]);
+		const dateToSet = new Date(newExpiry);
+		await updateSubkeyExpiry(primaryFingerprint, subkeyFingerprint, dateToSet.toISOString().split('T')[0]);
 		return { success: true };
 	} catch (e) {
 		return { success: false, error: e.message };
@@ -207,16 +191,36 @@ app.on("window-all-closed", () => {
 	}
 });
 
+
+// Validate the sender of all IPC messages
+// https://www.electronjs.org/docs/latest/tutorial/security#17-validate-the-sender-of-all-ipc-messages
+function validateSender(senderFrame) {
+	const validSenders = [
+		`file://${__dirname}/views/index.html`,
+		`file://${__dirname}/views/editKey.html`
+	];
+
+	// Contains the senderFrame URL without any params
+	const sanitizedFrameUrl = senderFrame.url.split('?')[0];
+
+	// Only allow messages from the app's main window
+	return validSenders.includes(sanitizedFrameUrl);
+}
+
 app.on("web-contents-created", (event, contents) => {
 	// https://www.electronjs.org/docs/latest/tutorial/security#13-disable-or-limit-navigation
 	// Block navigating to sites/pages etc from within the app 
 	contents.on("will-navigate", (event, navigationUrl) => {
 		const parseUrl = new URL(navigationUrl);
 
-		if(parseUrl.origin !== `file://${__dirname}`) {
-			event.preventDefault();
-			console.warn("Navigation to external URL blocked:", navigationUrl);
+		// Allow refreshes and local files
+		if(parseUrl.origin === "null" || parseUrl.origin === `file://${__dirname}`) {
+			return; // Allow
 		}
+
+		// Block navigation to external URLs
+		event.preventDefault();
+		console.warn("Navigation to external URL blocked:", navigationUrl);
 	});
 
 	// https://www.electronjs.org/docs/latest/tutorial/security#14-disable-or-limit-creation-of-new-windows

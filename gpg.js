@@ -231,7 +231,7 @@ async function setKeyTrust(fingerprint, trustId) {
 	const key = await getKeyDetails(fingerprint);
 	if (!key || !key.fingerprint) throw new Error('Key not found');
 	const trustStr = `${key.fingerprint}:${trustId}:`;
-	const result = await runGpg(['--import-ownertrust'], trustStr);
+	await runGpg(['--import-ownertrust'], trustStr);
 	return true;
 }
 
@@ -244,12 +244,12 @@ async function addSubkey(keyId) {
 }
 
 // Update subkey expiry
-async function updateSubkeyExpiry(subkeyId, newExpiry) {
-	// gpg --quick-set-expire KEYID!SUBKEYID EXPIRE_DATE
+async function updateSubkeyExpiry(primaryFingerprint, currentSubkeyFingerprint, newExpiry) {
+	// gpg --quick-set-expire PRIMARYFINGERPRINT!SUBKEYFINGERPRINT EXPIRE_DATE
 	// subkeyId is the subkey's keyid
 	// newExpiry: ISO date string (YYYY-MM-DD)
 	const expireArg = newExpiry ? newExpiry : '0';
-	await runGpg(['--batch', '--yes', '--quick-set-expire', `${subkeyId}`, expireArg]);
+	await runGpg(['--batch', '--yes', '--quick-set-expire', primaryFingerprint, expireArg, currentSubkeyFingerprint]);
 	return true;
 }
 
