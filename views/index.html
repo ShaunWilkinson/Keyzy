@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html data-bs-theme="dark">
+<html lang="en" data-bs-theme="dark">
 	<head>
 		<meta charset="UTF-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<meta http-equiv="Content-Security-Policy" content="
 			default-src 'none';
 			script-src 'self';
@@ -105,6 +106,61 @@
 				<div class="mt-3">
 					<label for="decryptedOutput" class="form-label fw-bold fs-6">Decrypted Message</label>
 					<textarea id="decryptedOutput" class="form-control" rows="12" readonly placeholder="The decrypted message will be outputted here..."></textarea>
+				</div>
+			</div>
+		</div>
+
+		<div class="modal fade" id="createKeyModal" tabindex="-1" aria-labelledby="createKeyModalLabel" aria-hidden="true">
+			<div class="modal-dialog modal-lg modal-dialog-scrollable">
+				<div class="modal-content">
+					<div class="modal-header">
+						<h1 class="modal-title fs-5" id="createKeyModalLabel">Create Key</h1>
+						<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+					</div>
+					<div class="modal-body">
+						<form id="createKeyForm" onsubmit="return false;">
+							<div class="mb-3">
+								<div class="form-check form-check-inline">
+									<input class="form-check-input" type="radio" name="createKeyMode" id="createKeyModeImport" checked>
+									<label class="form-check-label" for="createKeyModeImport">Import Public Key</label>
+								</div>
+								<div class="form-check form-check-inline">
+									<input class="form-check-input" type="radio" name="createKeyMode" id="createKeyModePersonal">
+									<label class="form-check-label" for="createKeyModePersonal">Create Personal Private Key</label>
+								</div>
+							</div>
+
+							<div id="importKeySection">
+								<label for="importPublicKeyText" class="form-label">Public Key (armored)</label>
+								<textarea id="importPublicKeyText" class="form-control" rows="10" placeholder="Paste the full public key block here..."></textarea>
+							</div>
+
+							<div id="personalKeySection" class="d-none">
+								<div class="row g-3">
+									<div class="col-12">
+										<label for="personalKeyName" class="form-label">Name</label>
+										<input id="personalKeyName" class="form-control" type="text" placeholder="Jane Doe">
+									</div>
+									<div class="col-12">
+										<label for="personalKeyEmail" class="form-label">Email</label>
+										<input id="personalKeyEmail" class="form-control" type="email" placeholder="jane@example.com">
+									</div>
+									<div class="col-12">
+										<label for="personalKeyPassphrase" class="form-label">Passphrase (optional)</label>
+										<input id="personalKeyPassphrase" class="form-control" type="password" placeholder="Leave blank for no passphrase">
+									</div>
+									<div class="col-12">
+										<label for="personalKeyExpiry" class="form-label">Expiry (optional)</label>
+										<input id="personalKeyExpiry" class="form-control" type="text" placeholder="Examples: 1y, 6m, 2027-12-31">
+									</div>
+								</div>
+							</div>
+						</form>
+					</div>
+					<div class="modal-footer">
+						<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+						<button type="button" id="createKeySubmitBtn" class="btn btn-success">Create Key</button>
+					</div>
 				</div>
 			</div>
 		</div>

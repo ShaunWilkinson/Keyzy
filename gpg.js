@@ -83,7 +83,7 @@ async function listGpgKeys(public = true) {
 		// List either public or secret keys
 		const gpgArgs = public
 			? ["--list-public-keys", "--with-colons", "--fingerprint"]
-			: ["--list-secret-keys", "--with-colons"];
+			: ["--list-secret-keys", "--with-colons", "--fingerprint"];
 
 		const keysOutput = await runGpg(gpgArgs);
 		const lines = keysOutput.split("\n");
@@ -141,6 +141,63 @@ async function retrieveSecretKey(keyId) {
 		console.error("Failed to retrieve secret key:", err);
 		throw err;
 	}
+}
+
+async function importPublicKey(publicKeyArmored) {
+	if (!publicKeyArmored || !publicKeyArmored.trim()) {
+		throw new Error("Public key content is required.");
+	}
+
+	await runGpg(["--batch", "--yes", "--import"], publicKeyArmored);
+	return true;
+}
+
+async function createPersonalKey(name, email, passphrase = "", expiry = "1y") {
+	if (!name || !name.trim()) {
+		throw new Error("Name is required.");
+	}
+
+	if (!email || !email.trim()) {
+		throw new Error("Email is required.");
+	}
+
+	const userId = `${name.trim()} <${email.trim()}>`;
+	const safeExpiry = expiry && String(expiry).trim() ? String(expiry).trim() : "1y";
+	await runGpg([
+		"--batch",
+		"--yes",
+		"--pinentry-mode",
+		"loopback",
+		"--passphrase",
+		passphrase || "",
+		"--quick-generate-key",
+		userId,
+		"rsa3072",
+		"default",
+		safeExpiry
+	]);
+
+	return true;
+}
+
+async function removeKey(fingerprint) {
+	if (!fingerprint || !fingerprint.trim()) {
+		throw new Error("Key fingerprint is required.");
+	}
+
+	const keyFingerprint = fingerprint.trim();
+	await runGpg(["--batch", "--yes", "--delete-secret-keys", keyFingerprint]);
+
+	// Keep public keyring consistent with secret key removals.
+	try {
+		await runGpg(["--batch", "--yes", "--delete-keys", keyFingerprint]);
+	} catch (err) {
+		if (!String(err.message || err).includes("not found")) {
+			throw err;
+		}
+	}
+
+	return true;
 }
 
 // Get detailed info for a key, including subkeys and trust
@@ -274,6 +331,9 @@ module.exports = {
 	listGpgKeys,
 	retrievePublicKey,
 	retrieveSecretKey,
+	importPublicKey,
+	createPersonalKey,
+	removeKey,
 	getKeyDetails,
 	updateKeyExpiry,
 	setKeyTrust,

@@ -16,6 +16,12 @@ contextBridge.exposeInMainWorld("gpgAPI", {
 	       ipcRenderer.invoke("retrieve-public-key", { keyId }),
        retrieveSecretKey: (keyId) =>
 	       ipcRenderer.invoke("retrieve-secret-key", { keyId }),
+       importPublicKey: (publicKeyArmored) =>
+	       ipcRenderer.invoke("import-public-key", { publicKeyArmored }),
+       createPersonalKey: (name, email, passphrase, expiry) =>
+	       ipcRenderer.invoke("create-personal-key", { name, email, passphrase, expiry }),
+       removeKey: (keyId) =>
+	       ipcRenderer.invoke("remove-key", { keyId }),
 
        // Edit Key Window APIs
        openEditKeyWindow: (keyId) => ipcRenderer.invoke('open-edit-key-window', keyId),

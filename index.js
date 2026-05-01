@@ -1,6 +1,6 @@
 const { app, BrowserWindow, ipcMain, shell } = require("electron/main");
 const path = require("path");
-const {encryptMessage, decryptMessage, listGpgKeys, retrievePublicKey, retrieveSecretKey, getKeyDetails, updateKeyExpiry, setKeyTrust, addSubkey, updateSubkeyExpiry, revokeSubkey, deleteSubkey} = require("./gpg");
+const {encryptMessage, decryptMessage, listGpgKeys, retrievePublicKey, retrieveSecretKey, importPublicKey, createPersonalKey, removeKey, getKeyDetails, updateKeyExpiry, setKeyTrust, addSubkey, updateSubkeyExpiry, revokeSubkey, deleteSubkey} = require("./gpg");
 
 // Creates the main browser window
 function createWindow() {
@@ -90,6 +90,39 @@ ipcMain.handle("retrieve-secret-key", async (event, { keyId }) => {
 
 	const secretKey = await retrieveSecretKey(keyId);
 	return secretKey;
+});
+
+ipcMain.handle("import-public-key", async (event, { publicKeyArmored }) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		await importPublicKey(publicKeyArmored);
+		return { success: true };
+	} catch (error) {
+		return { success: false, error: error.message || String(error) };
+	}
+});
+
+ipcMain.handle("create-personal-key", async (event, { name, email, passphrase, expiry }) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		await createPersonalKey(name, email, passphrase, expiry);
+		return { success: true };
+	} catch (error) {
+		return { success: false, error: error.message || String(error) };
+	}
+});
+
+ipcMain.handle("remove-key", async (event, { keyId }) => {
+	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
+
+	try {
+		await removeKey(keyId);
+		return { success: true };
+	} catch (error) {
+		return { success: false, error: error.message || String(error) };
+	}
 });
 
 // IPC: Get key details for edit window
