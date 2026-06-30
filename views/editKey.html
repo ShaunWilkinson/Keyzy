@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html data-bs-theme="dark">
+<html lang="en" data-bs-theme="dark">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:;">
     <title>Edit Key</title>
     <link href="../node_modules/bootstrap/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -12,12 +13,12 @@
         <div id="keyInfo" class="mb-3"></div>
         <form id="editKeyForm">
             <div class="mb-3">
-                <label class="form-label">Key Expiry</label>
+                <label class="form-label" for="expiryDate">Key Expiry</label>
                 <input type="date" class="form-control" id="expiryDate">
                 <button type="button" class="btn btn-primary mt-2" id="updateExpiryBtn">Update Expiry</button>
             </div>
             <div class="mb-3">
-                <label class="form-label">Trust Level</label>
+                <label class="form-label" for="trustLevel">Trust Level</label>
                 <select class="form-select" id="trustLevel">
                     <option value="2">Unknown</option>
                     <option value="3">None</option>
@@ -36,6 +37,8 @@
                     <th>ID</th>
                     <th>Created</th>
                     <th>Expires</th>
+                    <th>Capabilities</th>
+                    <th>Status</th>
                     <th>Actions</th>
                 </tr>
             </thead>
@@ -44,6 +47,70 @@
             </tbody>
         </table>
         <button class="btn btn-success" id="addSubkeyBtn">Add Subkey</button>
+    </div>
+
+    <div class="modal fade" id="addSubkeyModal" tabindex="-1" aria-labelledby="addSubkeyModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="addSubkeyModalLabel">Add Subkey</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="addSubkeyUsage" class="form-label">Usage</label>
+                        <select id="addSubkeyUsage" class="form-select">
+                            <option value="encrypt" selected>Encrypt</option>
+                            <option value="sign">Sign</option>
+                            <option value="auth">Authentication</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="addSubkeyAlgo" class="form-label">Algorithm</label>
+                        <select id="addSubkeyAlgo" class="form-select">
+                            <option value="rsa2048">RSA 2048</option>
+                            <option value="rsa3072" selected>RSA 3072</option>
+                            <option value="rsa4096">RSA 4096</option>
+                            <option value="ed25519">Ed25519</option>
+                            <option value="cv25519">CV25519</option>
+                            <option value="default">Default (GnuPG)</option>
+                        </select>
+                    </div>
+                    <div class="mb-1">
+                        <label for="addSubkeyExpiry" class="form-label">Expiry</label>
+                        <input type="text" class="form-control" id="addSubkeyExpiry" value="1y" placeholder="Examples: 1y, 6m, 0, 2027-12-31">
+                    </div>
+                    <small class="text-secondary">Use 0 for never expires.</small>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="addSubkeySaveBtn">Add Subkey</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="expiryModal" tabindex="-1" aria-labelledby="expiryModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="expiryModalLabel">Change Subkey Expiry</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <label for="expiryDateInput" class="form-label">Expiry Date</label>
+                    <input type="date" class="form-control mb-2" id="expiryDateInput">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="neverExpiresCheck">
+                        <label class="form-check-label" for="neverExpiresCheck">Never Expires</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="expiryModalSave">Save</button>
+                </div>
+            </div>
+        </div>
     </div>
 	
     <script src="../node_modules/bootstrap/dist/js/bootstrap.bundle.min.js"></script>

@@ -6,8 +6,8 @@ contextBridge.exposeInMainWorld("gpgAPI", {
 	   // Main Windows APIs
        encryptMessage: (privateKeyId, recipient, trustKey, plaintext) =>
 	       ipcRenderer.invoke("encrypt-message", { privateKeyId, recipient, trustKey, plaintext }),
-       decryptMessage: (ciphertext) =>
-	       ipcRenderer.invoke("decrypt-message", { ciphertext }),
+       decryptMessage: (ciphertext, passphrase = null) =>
+              ipcRenderer.invoke("decrypt-message", { ciphertext, passphrase }),
        listPublicKeys: () =>
 	       ipcRenderer.invoke("list-public-keys"),
        listPrivateKeys: () =>
@@ -28,7 +28,7 @@ contextBridge.exposeInMainWorld("gpgAPI", {
        getKeyDetails: (keyId) => ipcRenderer.invoke('get-key-details', keyId),
        updateKeyExpiry: (fingerprint, newExpiry) => ipcRenderer.invoke('update-key-expiry', { fingerprint, newExpiry }),
        setKeyTrust: (fingerprint, trustId) => ipcRenderer.invoke('set-key-trust', { fingerprint, trustId }),
-       addSubkey: (keyId) => ipcRenderer.invoke('add-subkey', keyId),
+       addSubkey: (keyId, options = {}) => ipcRenderer.invoke('add-subkey', { keyId, options }),
        updateSubkeyExpiry: (primaryFingerprint, subkeyFingerprint, newExpiry) => ipcRenderer.invoke('update-subkey-expiry', { primaryFingerprint, subkeyFingerprint, newExpiry }),
        revokeSubkey: (subkeyId) => ipcRenderer.invoke('revoke-subkey', subkeyId),
        deleteSubkey: (subkeyId) => ipcRenderer.invoke('delete-subkey', subkeyId),

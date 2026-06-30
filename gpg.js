@@ -1,6 +1,8 @@
 const { spawn } = require("child_process");
 
 const trustMap = { '2': 'not known', '3': 'no trust', '4': 'marginal', '5': 'full', '6': 'ultimate' };
+const allowedSubkeyUsages = new Set(["encrypt", "sign", "auth"]);
+const allowedSubkeyAlgorithms = new Set(["rsa2048", "rsa3072", "rsa4096", "ed25519", "cv25519", "default"]);
 
 async function runGpg(args, input) {
 	return await new Promise((resolve, reject) => {
@@ -29,7 +31,13 @@ async function runGpg(args, input) {
 
 		proc.on("close", (code) => {
 			if (code === 0) resolve(output.trim());
-			else reject(new Error(errorOutput || `GPG exited with code ${code}`));
+			else {
+				const error = new Error(errorOutput || `GPG exited with code ${code}`);
+				error.code = code;
+				error.stdout = output.trim();
+				error.stderr = errorOutput.trim();
+				reject(error);
+			}
 		});
 
 		if (input) {
@@ -39,6 +47,19 @@ async function runGpg(args, input) {
 		}
 			proc.stdin.end();
 	});
+}
+
+function isPinentryUnavailableError(message) {
+	const msg = String(message || "").toLowerCase();
+	return msg.includes("no pinentry")
+		|| msg.includes("inappropriate ioctl for device")
+		|| msg.includes("no passphrase provided");
+}
+
+function isMissingPublicKeySignatureWarning(message) {
+	const msg = String(message || "").toLowerCase();
+	return msg.includes("can't check signature: no public key")
+		|| msg.includes("no public key");
 }
 
 async function encryptMessage(privateKeyId, recipient, trustKey, plaintext) {
@@ -61,21 +82,37 @@ async function encryptMessage(privateKeyId, recipient, trustKey, plaintext) {
 async function decryptMessage(ciphertext, passphrase = null) {
 	try {
 		return await runGpg(
-			["--decrypt"],
+			["--batch", "--yes", "--decrypt"],
 			ciphertext
 		);
 	} catch (err) {
+		if (err.stdout && isMissingPublicKeySignatureWarning(err.stderr)) {
+			return err.stdout;
+		}
+
+		if (!passphrase || !isPinentryUnavailableError(err.message)) {
+			throw err;
+		}
+
 		console.warn("Pinentry failed, trying passphrase fallback...", err.message);
 	}
 
-	if (passphrase) {
-		return await runGpg(
-			["--batch", "--yes", "--passphrase-fd", "0", "--decrypt"],
-			passphrase + "\n" + ciphertext
-		);
+	if (!passphrase) {
+		throw new Error("No available pinentry program and no passphrase provided.");
 	}
 
-	throw new Error("No available pinentry program and no passphrase provided.");
+	try {
+		return await runGpg(
+			["--batch", "--yes", "--pinentry-mode", "loopback", "--passphrase", passphrase, "--decrypt"],
+			ciphertext
+		);
+	} catch (err) {
+		if (err.stdout && isMissingPublicKeySignatureWarning(err.stderr)) {
+			return err.stdout;
+		}
+
+		throw err;
+	}
 }
 
 async function listGpgKeys(public = true) {
@@ -292,11 +329,127 @@ async function setKeyTrust(fingerprint, trustId) {
 	return true;
 }
 
+function normalizeSubkeyOptions(options = {}) {
+	const usage = String(options.usage || "encrypt").trim().toLowerCase();
+	const algo = String(options.algo || "rsa2048").trim().toLowerCase();
+	const expiry = options.expiry && String(options.expiry).trim() ? String(options.expiry).trim() : "1y";
+
+	if (!allowedSubkeyUsages.has(usage)) {
+		throw new Error(`Unsupported subkey usage: ${usage}`);
+	}
+
+	if (!allowedSubkeyAlgorithms.has(algo)) {
+		throw new Error(`Unsupported subkey algorithm: ${algo}`);
+	}
+
+	return { usage, algo, expiry };
+}
+
+function resolveCompatibleSubkeyAlgo(usage, algo) {
+	if (usage === "encrypt" && algo === "ed25519") {
+		return "cv25519";
+	}
+
+	if ((usage === "sign" || usage === "auth") && algo === "cv25519") {
+		return "ed25519";
+	}
+
+	return algo;
+}
+
+function isCurveRelatedSubkeyError(errorMessage) {
+	const message = String(errorMessage || "").toLowerCase();
+	return message.includes("unknown elliptic curve")
+		|| message.includes("invalid value")
+		|| message.includes("invalid algorithm")
+		|| message.includes("key generation failed");
+}
+
+async function findSubkeyContext(subkeyFingerprint) {
+	if (!subkeyFingerprint || !subkeyFingerprint.trim()) {
+		throw new Error("Subkey fingerprint is required.");
+	}
+
+	const targetFingerprint = subkeyFingerprint.trim();
+	const output = await runGpg(['--list-secret-keys', '--with-colons', '--fingerprint']);
+	const lines = output.split("\n");
+
+	let currentPrimaryFingerprint = null;
+	let expectsPrimaryFingerprint = false;
+	let currentSubkey = null;
+	let currentSubkeyIndex = 0;
+
+	for (const line of lines) {
+		const parts = line.split(":");
+		const recordType = parts[0];
+
+		if (recordType === "sec") {
+			expectsPrimaryFingerprint = true;
+			currentPrimaryFingerprint = null;
+			currentSubkey = null;
+			currentSubkeyIndex = 0;
+			continue;
+		}
+
+		if (recordType === "fpr" && expectsPrimaryFingerprint) {
+			currentPrimaryFingerprint = parts[9];
+			expectsPrimaryFingerprint = false;
+			continue;
+		}
+
+		if (recordType === "ssb") {
+			currentSubkeyIndex += 1;
+			currentSubkey = {
+				id: parts[4],
+				index: currentSubkeyIndex,
+				primaryFingerprint: currentPrimaryFingerprint,
+				fingerprint: null,
+			};
+			continue;
+		}
+
+		if (recordType === "fpr" && currentSubkey) {
+			currentSubkey.fingerprint = parts[9];
+
+			if (currentSubkey.fingerprint === targetFingerprint) {
+				if (!currentSubkey.primaryFingerprint) {
+					throw new Error("Unable to resolve parent key fingerprint for subkey.");
+				}
+
+				return {
+					primaryFingerprint: currentSubkey.primaryFingerprint,
+					subkeyFingerprint: currentSubkey.fingerprint,
+					subkeyId: currentSubkey.id,
+					subkeyIndex: currentSubkey.index,
+				};
+			}
+
+			currentSubkey = null;
+		}
+	}
+
+	throw new Error("Subkey not found.");
+}
+
 // Add a new subkey
-async function addSubkey(keyId) {
+async function addSubkey(keyId, options = {}) {
+	if (!keyId || !keyId.trim()) {
+		throw new Error("Primary key identifier is required.");
+	}
+
+	const { usage, algo, expiry } = normalizeSubkeyOptions(options);
+	const compatibleAlgo = resolveCompatibleSubkeyAlgo(usage, algo);
 	// gpg --quick-add-key KEYID usage [algo [expire]]
-	// usage: sign, encrypt, auth, cert
-	await runGpg(['--batch', '--yes', '--quick-add-key', keyId, 'encrypt', 'rsa2048', '1y']);
+	try {
+		await runGpg(['--batch', '--yes', '--quick-add-key', keyId.trim(), usage, compatibleAlgo, expiry]);
+	} catch (err) {
+		if (!isCurveRelatedSubkeyError(err.message) || (compatibleAlgo !== "ed25519" && compatibleAlgo !== "cv25519" && compatibleAlgo !== "default")) {
+			throw err;
+		}
+
+		// Fallback for GPG installations without ECC curve support.
+		await runGpg(['--batch', '--yes', '--quick-add-key', keyId.trim(), usage, 'rsa3072', expiry]);
+	}
 	return true;
 }
 
@@ -311,18 +464,54 @@ async function updateSubkeyExpiry(primaryFingerprint, currentSubkeyFingerprint, 
 }
 
 // Revoke subkey
-async function revokeSubkey(subkeyId) {
-	// gpg --quick-revoke-subkey KEYID SUBKEYID
-	// subkeyId is the subkey's keyid
-	// Need to find parent keyid
-	// Not all GPG versions support this, fallback to edit-key if needed
-	throw new Error('Not implemented: revokeSubkey');
+async function revokeSubkey(subkeyFingerprint) {
+	const context = await findSubkeyContext(subkeyFingerprint);
+	await runGpg([
+		'--batch',
+		'--yes',
+		'--quick-revoke-subkey',
+		context.primaryFingerprint,
+		context.subkeyFingerprint
+	]);
+	return true;
 }
 
 // Delete subkey
-async function deleteSubkey(subkeyId) {
-	// No direct GPG command, must use --edit-key batch
-	throw new Error('Not implemented: deleteSubkey');
+async function deleteSubkey(subkeyFingerprint) {
+	const context = await findSubkeyContext(subkeyFingerprint);
+	const commandsWithConfirmation = `key ${context.subkeyIndex}\ndelkey\ny\nsave\n`;
+
+	try {
+		await runGpg([
+			'--batch',
+			'--yes',
+			'--pinentry-mode',
+			'loopback',
+			'--command-fd',
+			'0',
+			'--status-fd',
+			'1',
+			'--edit-key',
+			context.primaryFingerprint,
+		], commandsWithConfirmation);
+	} catch (err) {
+		// Some GPG versions do not prompt for explicit Y confirmation.
+		const commandsWithoutConfirmation = `key ${context.subkeyIndex}\ndelkey\nsave\n`;
+		await runGpg([
+			'--batch',
+			'--yes',
+			'--pinentry-mode',
+			'loopback',
+			'--command-fd',
+			'0',
+			'--status-fd',
+			'1',
+			'--edit-key',
+			context.primaryFingerprint,
+		], commandsWithoutConfirmation);
+	}
+
+	return true;
 }
 
 module.exports = {

@@ -1,56 +1,188 @@
-// Renderer for editKey.html: handles loading key info, updating expiry, trust, and subkey actions
+let activeKeyId = null;
+let activeKeyFingerprint = null;
+let currentSubkeyFingerprint = null;
+let addSubkeyModal = null;
+let expiryModal = null;
+
 window.addEventListener('DOMContentLoaded', async () => {
     const urlParams = new URLSearchParams(window.location.search);
-    const keyId = urlParams.get('keyId');
-    if (!keyId) {
+    activeKeyId = urlParams.get('keyId');
+
+    if (!activeKeyId) {
         document.getElementById('keyInfo').textContent = 'No key selected.';
         return;
     }
 
-    // Load key info
-    const key = await window.gpgAPI.getKeyDetails(keyId);
-    renderKeyInfo(key);
-    renderSubkeys(key.fingerprint, key.subkeys);
-    setExpiryField(key.expires);
-    setTrustField(key.trustId);
+    addSubkeyModal = new bootstrap.Modal(document.getElementById('addSubkeyModal'));
+    expiryModal = new bootstrap.Modal(document.getElementById('expiryModal'));
 
-    // Update expiry
-	document.getElementById("updateExpiryBtn").addEventListener("click", async () => {
-        const newExpiry = document.getElementById('expiryDate').value;
-        const result = await window.gpgAPI.updateKeyExpiry(key.fingerprint, newExpiry);
-
-		if(!result?.success) {
-			showAlert(result.error, "error");
-		} else {
-			showAlert("Key expiry updated successfully.", "success");
-		}
-    });
-
-    // Update trust
-    document.getElementById('updateTrustBtn').addEventListener("click", async () => {
-        const trust = document.getElementById('trustLevel').value;
-        const result = await window.gpgAPI.setKeyTrust(key.fingerprint, trust);
-
-		if(!result?.success) {
-			showAlert(result.error, "error");
-		} else {
-			showAlert("Key trust level updated successfully.", "success");
-		}
-    });
-
-    // Add subkey
-    document.getElementById('addSubkeyBtn').addEventListener("click", async () => {
-        const result = await window.gpgAPI.addSubkey(keyId);
-        if(!result?.success) {
-			showAlert(result.error, "error");
-		} else {
-			showAlert("Subkey added successfully.", "success");
-		}
-    });
+    setupGlobalHandlers();
+    await refreshKeyDetails();
 });
 
+function setupGlobalHandlers() {
+    document.getElementById('updateExpiryBtn').addEventListener('click', updatePrimaryKeyExpiry);
+    document.getElementById('updateTrustBtn').addEventListener('click', updatePrimaryKeyTrust);
+
+    document.getElementById('addSubkeyUsage').addEventListener('change', syncAddSubkeyAlgorithmWithUsage);
+
+    document.getElementById('addSubkeyBtn').addEventListener('click', () => {
+        document.getElementById('addSubkeyUsage').value = 'encrypt';
+        document.getElementById('addSubkeyAlgo').value = 'rsa3072';
+        document.getElementById('addSubkeyExpiry').value = '1y';
+        syncAddSubkeyAlgorithmWithUsage();
+        addSubkeyModal.show();
+    });
+
+    document.getElementById('addSubkeySaveBtn').addEventListener('click', addNewSubkey);
+    document.getElementById('expiryModalSave').addEventListener('click', saveSubkeyExpiry);
+    document.getElementById('neverExpiresCheck').addEventListener('change', (event) => {
+        document.getElementById('expiryDateInput').disabled = event.currentTarget.checked;
+    });
+}
+
+function syncAddSubkeyAlgorithmWithUsage() {
+    const usage = document.getElementById('addSubkeyUsage').value;
+    const algoSelect = document.getElementById('addSubkeyAlgo');
+
+    if (usage === 'encrypt' && algoSelect.value === 'ed25519') {
+        algoSelect.value = 'cv25519';
+        return;
+    }
+
+    if ((usage === 'sign' || usage === 'auth') && algoSelect.value === 'cv25519') {
+        algoSelect.value = 'ed25519';
+    }
+}
+
+async function refreshKeyDetails() {
+    const key = await window.gpgAPI.getKeyDetails(activeKeyId);
+    if (!key || key.error) {
+        showAlert(key && key.error ? key.error : 'Failed to load key details.', 'error');
+        return;
+    }
+
+    activeKeyFingerprint = key.fingerprint;
+    renderKeyInfo(key);
+    renderSubkeys(key.subkeys || []);
+    setExpiryField(key.expires);
+    setTrustField(key.trustId);
+}
+
+async function updatePrimaryKeyExpiry() {
+    const newExpiry = document.getElementById('expiryDate').value;
+    const result = await window.gpgAPI.updateKeyExpiry(activeKeyFingerprint, newExpiry);
+
+    if (!result?.success) {
+        showAlert(result?.error || 'Failed to update key expiry.', 'error');
+        return;
+    }
+
+    showAlert('Key expiry updated successfully.', 'success');
+    await refreshKeyDetails();
+}
+
+async function updatePrimaryKeyTrust() {
+    const trust = document.getElementById('trustLevel').value;
+    const result = await window.gpgAPI.setKeyTrust(activeKeyFingerprint, trust);
+
+    if (!result?.success) {
+        showAlert(result?.error || 'Failed to update trust level.', 'error');
+        return;
+    }
+
+    showAlert('Key trust level updated successfully.', 'success');
+}
+
+async function addNewSubkey() {
+    const usage = document.getElementById('addSubkeyUsage').value;
+    const algo = document.getElementById('addSubkeyAlgo').value;
+    const expiry = document.getElementById('addSubkeyExpiry').value.trim() || '1y';
+
+    const result = await window.gpgAPI.addSubkey(activeKeyFingerprint, { usage, algo, expiry });
+    if (!result?.success) {
+        showAlert(result?.error || 'Failed to add subkey.', 'error');
+        return;
+    }
+
+    addSubkeyModal.hide();
+    showAlert('Subkey added successfully.', 'success');
+    await refreshKeyDetails();
+}
+
+function openSubkeyExpiryModal(subkey) {
+    currentSubkeyFingerprint = subkey.fingerprint;
+    const expiryDateInput = document.getElementById('expiryDateInput');
+    const neverExpiresCheck = document.getElementById('neverExpiresCheck');
+
+    if (subkey.expires) {
+        const date = new Date(subkey.expires * 1000);
+        expiryDateInput.value = date.toISOString().split('T')[0];
+        neverExpiresCheck.checked = false;
+        expiryDateInput.disabled = false;
+    } else {
+        expiryDateInput.value = '';
+        neverExpiresCheck.checked = true;
+        expiryDateInput.disabled = true;
+    }
+
+    expiryModal.show();
+}
+
+async function saveSubkeyExpiry() {
+    if (!currentSubkeyFingerprint) {
+        showAlert('No subkey selected.', 'error');
+        return;
+    }
+
+    const neverExpires = document.getElementById('neverExpiresCheck').checked;
+    const expiryDateValue = document.getElementById('expiryDateInput').value;
+    const newExpiry = neverExpires ? '0' : expiryDateValue;
+
+    if (!newExpiry) {
+        showAlert('Please choose an expiry date or select never expires.', 'error');
+        return;
+    }
+
+    const result = await window.gpgAPI.updateSubkeyExpiry(activeKeyFingerprint, currentSubkeyFingerprint, newExpiry);
+    if (!result?.success) {
+        showAlert(result?.error || 'Failed to update subkey expiry.', 'error');
+        return;
+    }
+
+    expiryModal.hide();
+    showAlert('Subkey expiry updated successfully.', 'success');
+    await refreshKeyDetails();
+}
+
+async function handleRevokeSubkey(subkeyFingerprint) {
+    if (!confirm('Are you sure you want to revoke this subkey?')) return;
+
+    const result = await window.gpgAPI.revokeSubkey(subkeyFingerprint);
+    if (!result?.success) {
+        showAlert(result?.error || 'Failed to revoke subkey.', 'error');
+        return;
+    }
+
+    showAlert('Subkey revoked successfully.', 'success');
+    await refreshKeyDetails();
+}
+
+async function handleDeleteSubkey(subkeyFingerprint) {
+    if (!confirm('Are you sure you want to delete this subkey? This cannot be undone.')) return;
+
+    const result = await window.gpgAPI.deleteSubkey(subkeyFingerprint);
+    if (!result?.success) {
+        showAlert(result?.error || 'Failed to delete subkey.', 'error');
+        return;
+    }
+
+    showAlert('Subkey deleted successfully.', 'success');
+    await refreshKeyDetails();
+}
+
 function renderKeyInfo(key) {
-	const userId = key.userids?.[0] || '';
+    const userId = key.userids?.[0] || '';
 
     document.getElementById('keyInfo').innerHTML = `
         <b>User ID:</b> ${userId}<br>
@@ -61,9 +193,12 @@ function renderKeyInfo(key) {
 }
 
 function setExpiryField(expires) {
+    const expiryInput = document.getElementById('expiryDate');
+    expiryInput.value = '';
+
     if (expires) {
-        const d = new Date(expires * 1000);
-        document.getElementById('expiryDate').value = d.toISOString().split('T')[0];
+        const date = new Date(expires * 1000);
+        expiryInput.value = date.toISOString().split('T')[0];
     }
 }
 
@@ -73,142 +208,66 @@ function setTrustField(trustId) {
     }
 }
 
-function renderSubkeys(primaryFingerprint, subkeys) {
+function renderSubkeys(subkeys) {
     const tbody = document.getElementById('subkeyTable').querySelector('tbody');
     tbody.innerHTML = '';
 
-	if(!subkeys || subkeys.length === 0) {
-		const tr = document.createElement('tr');
-		tr.innerHTML = `<td colspan="4">No subkeys available</td>`;
-		tbody.appendChild(tr);
-		return;
-	}
+    if (!subkeys.length) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td colspan="6">No subkeys available</td>';
+        tbody.appendChild(tr);
+        return;
+    }
 
-    subkeys.forEach(subkey => {
+    subkeys.forEach((subkey) => {
+        const isRevoked = Boolean(subkey.revoked);
+        const createdDate = new Date(subkey.created * 1000).toLocaleDateString();
+        const expiryDate = subkey.expires ? new Date(subkey.expires * 1000).toLocaleDateString() : 'Never';
+        const statusBadge = isRevoked
+            ? '<span class="badge text-bg-danger">Revoked</span>'
+            : '<span class="badge text-bg-success">Active</span>';
+
         const tr = document.createElement('tr');
         tr.innerHTML = `
             <td>${subkey.id}</td>
-            <td>${new Date(subkey.created * 1000).toLocaleDateString()}</td>
-            <td>${subkey.expires ? new Date(subkey.expires * 1000).toLocaleDateString() : 'Never'}</td>
+            <td>${createdDate}</td>
+            <td>${expiryDate}</td>
+            <td>${subkey.capabilities || '-'}</td>
+            <td>${statusBadge}</td>
             <td>
                 <button class="btn btn-primary btn-sm change-expiry" data-subkey-fingerprint="${subkey.fingerprint}">Change Expiry</button>
-                <button class="btn btn-danger btn-sm revoke-subkey" data-subkey-fingerprint="${subkey.fingerprint}">Revoke</button>
+                <button class="btn btn-warning btn-sm revoke-subkey" data-subkey-fingerprint="${subkey.fingerprint}" ${isRevoked ? 'disabled' : ''}>Revoke</button>
                 <button class="btn btn-danger btn-sm delete-subkey" data-subkey-fingerprint="${subkey.fingerprint}">Delete</button>
             </td>
         `;
+
         tbody.appendChild(tr);
     });
 
-    // Attach event listeners for subkey actions
-        // Create modal for expiry input if not present
-        if (!document.getElementById('expiryModal')) {
-                const modalHtml = `
-                <div class="modal fade" id="expiryModal" tabindex="-1" aria-labelledby="expiryModalLabel" aria-hidden="true">
-                    <div class="modal-dialog">
-                        <div class="modal-content">
-                            <div class="modal-header">
-                                <h5 class="modal-title" id="expiryModalLabel">Change Subkey Expiry</h5>
-                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                            </div>
-                            <div class="modal-body">
-                                <label for="expiryDateInput" class="form-label">Expiry Date:</label>
-                                <input type="date" class="form-control mb-2" id="expiryDateInput" value="2025-04-04">
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" value="" id="neverExpiresCheck">
-                                    <label class="form-check-label" for="neverExpiresCheck">Never Expires</label>
-                                </div>
-                            </div>
-                            <div class="modal-footer">
-                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                                <button type="button" class="btn btn-primary" id="expiryModalSave">Save</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>`;
-                document.body.insertAdjacentHTML('beforeend', modalHtml);
-        }
-
-        let currentSubkeyFingerprint = null;
-        const expiryModal = new bootstrap.Modal(document.getElementById('expiryModal'));
-        const expiryDateInput = document.getElementById('expiryDateInput');
-        const neverExpiresCheck = document.getElementById('neverExpiresCheck');
-        const expirySaveBtn = document.getElementById('expiryModalSave');
-
-        neverExpiresCheck.addEventListener('change', () => {
-			expiryDateInput.disabled = neverExpiresCheck.checked;
-        });
-
-        tbody.querySelectorAll('.change-expiry').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                currentSubkeyFingerprint = e.currentTarget.dataset.subkeyFingerprint;
-                // Find the subkey object
-                const subkey = subkeys.find(sk => sk.fingerprint === currentSubkeyFingerprint);
-                if (subkey && subkey.expires) {
-                    const d = new Date(subkey.expires * 1000);
-                    expiryDateInput.value = d.toISOString().split('T')[0];
-                    neverExpiresCheck.checked = false;
-                    expiryDateInput.disabled = false;
-                } else {
-                    expiryDateInput.value = '';
-                    neverExpiresCheck.checked = true;
-                    expiryDateInput.disabled = true;
-                }
-                expiryModal.show();
-            });
-        });
-
-        expirySaveBtn.onclick = async () => {
-            let newExpiry = '0';
-            if (!neverExpiresCheck.checked) {
-                newExpiry = expiryDateInput.value;
+    tbody.querySelectorAll('.change-expiry').forEach((button) => {
+        button.addEventListener('click', (event) => {
+            const subkeyFingerprint = event.currentTarget.dataset.subkeyFingerprint;
+            const selectedSubkey = subkeys.find((subkey) => subkey.fingerprint === subkeyFingerprint);
+            if (!selectedSubkey) {
+                showAlert('Subkey not found.', 'error');
+                return;
             }
-            if (newExpiry && currentSubkeyFingerprint) {
-                const result = await window.gpgAPI.updateSubkeyExpiry(primaryFingerprint, currentSubkeyFingerprint, newExpiry);
-                expiryModal.hide();
-                if(!result?.success) {
-                    showAlert(result.error, "error");
-                } else {
-                    showAlert("Subkey expiry updated successfully.", "success");
-                    // Refresh key info and subkeys only
-                    const key = await window.gpgAPI.getKeyDetails(primaryFingerprint);
-                    renderKeyInfo(key);
-                    renderSubkeys(primaryFingerprint, key.subkeys);
-                }
-            }
-        };
 
-    tbody.querySelectorAll('.revoke-subkey').forEach(btn => {
-        btn.addEventListener('click', async (e) => {
-            const subkeyFingerprint = e.currentTarget.dataset.subkeyFingerprint;
-            if (confirm('Are you sure you want to revoke this subkey?')) {
-                const result = await window.gpgAPI.revokeSubkey(subkeyFingerprint);
-                if(!result?.success) {
-                    showAlert(result.error, "error");
-                } else {
-                    showAlert("Subkey revoked successfully.", "success");
-                    // Refresh key info and subkeys only
-                    const key = await window.gpgAPI.getKeyDetails(primaryFingerprint);
-                    renderKeyInfo(key);
-                    renderSubkeys(primaryFingerprint, key.subkeys);
-                }
-            }
+            openSubkeyExpiryModal(selectedSubkey);
         });
     });
-    tbody.querySelectorAll('.delete-subkey').forEach(btn => {
-        btn.addEventListener('click', async (e) => {
-            const subkeyFingerprint = e.currentTarget.dataset.subkeyFingerprint;
-            if (confirm('Are you sure you want to delete this subkey? This cannot be undone.')) {
-                const result = await window.gpgAPI.deleteSubkey(subkeyFingerprint);
-                if(!result?.success) {
-                    showAlert(result.error, "error");
-                } else {
-                    showAlert("Subkey deleted successfully.", "success");
-                    // Refresh key info and subkeys only
-                    const key = await window.gpgAPI.getKeyDetails(primaryFingerprint);
-                    renderKeyInfo(key);
-                    renderSubkeys(primaryFingerprint, key.subkeys);
-                }
-            }
+
+    tbody.querySelectorAll('.revoke-subkey').forEach((button) => {
+        button.addEventListener('click', async (event) => {
+            const subkeyFingerprint = event.currentTarget.dataset.subkeyFingerprint;
+            await handleRevokeSubkey(subkeyFingerprint);
+        });
+    });
+
+    tbody.querySelectorAll('.delete-subkey').forEach((button) => {
+        button.addEventListener('click', async (event) => {
+            const subkeyFingerprint = event.currentTarget.dataset.subkeyFingerprint;
+            await handleDeleteSubkey(subkeyFingerprint);
         });
     });
 }

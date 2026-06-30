@@ -52,11 +52,11 @@ ipcMain.handle("encrypt-message", async (event, { privateKeyId, plaintext, recip
 	}
 });
 
-ipcMain.handle("decrypt-message", async (event, { ciphertext }) => {
+ipcMain.handle("decrypt-message", async (event, { ciphertext, passphrase }) => {
 	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
 
 	try {
-		const decrypted = await decryptMessage(ciphertext);
+		const decrypted = await decryptMessage(ciphertext, passphrase);
 		return { success: true, data: decrypted };
 	} catch (error) {
 		console.error("Error decrypting message:", error.message);
@@ -160,11 +160,13 @@ ipcMain.handle("set-key-trust", async (event, { fingerprint, trustId }) => {
 	}
 });
 
-ipcMain.handle("add-subkey", async (event, keyId) => {
+ipcMain.handle("add-subkey", async (event, payload) => {
 	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
 
 	try {
-		await addSubkey(keyId);
+		const keyId = typeof payload === "string" ? payload : payload?.keyId;
+		const options = typeof payload === "string" ? {} : (payload?.options || {});
+		await addSubkey(keyId, options);
 		return { success: true };
 	} catch (e) {
 		return { success: false, error: e.message };
@@ -175,9 +177,10 @@ ipcMain.handle("update-subkey-expiry", async (event, { primaryFingerprint, subke
 	if(!validateSender(event.senderFrame)) { return { success: false, error: 'Invalid sender' }; }
 
 	try {
-		// For now, just set to 1 year from now
-		const dateToSet = new Date(newExpiry);
-		await updateSubkeyExpiry(primaryFingerprint, subkeyFingerprint, dateToSet.toISOString().split('T')[0]);
+		const expiryValue = String(newExpiry).trim() === "0"
+			? "0"
+			: new Date(newExpiry).toISOString().split('T')[0];
+		await updateSubkeyExpiry(primaryFingerprint, subkeyFingerprint, expiryValue);
 		return { success: true };
 	} catch (e) {
 		return { success: false, error: e.message };
